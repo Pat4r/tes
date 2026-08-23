@@ -869,7 +869,7 @@ function kegiatanScreenHtml(){
   return `
     <div class="field-row-2" style="margin-bottom:18px;">
       <div class="field"><label>TMT (Mulai)</label><input type="date" value="${d.tmtStart}" min="${todayStr()}" onchange="setKegiatanMeta('tmtStart', this.value)" /></div>
-      <div class="field"><label>s.d. (Selesai)</label><input type="date" value="${d.tmtEnd}" min="${d.tmtStart || todayStr()}" onchange="setKegiatanMeta('tmtEnd', this.value)" /></div>
+      <div class="field"><label>s.d. (Selesai)</label><input type="date" value="${d.tmtEnd}" min="${addOneDayStr(d.tmtStart || todayStr())}" onchange="setKegiatanMeta('tmtEnd', this.value)" /></div>
     </div>
     <div class="panel" style="padding:16px;margin-bottom:18px;">
       <div class="edit-table-wrap">
@@ -904,8 +904,11 @@ async function setKegiatanMeta(key, val){
   if(key === 'tmtStart' && val){
     kegiatanData.tmtEnd = addOneDayStr(val);
   }
+  if(key === 'tmtEnd' && val && kegiatanData.tmtStart && val <= kegiatanData.tmtStart){
+    kegiatanData.tmtEnd = addOneDayStr(kegiatanData.tmtStart);
+  }
   await saveKegiatan(state.operatorDate, kegiatanData);
-  if(key === 'tmtStart') renderOperator(true);
+  if(key === 'tmtStart' || key === 'tmtEnd') renderOperator(true);
 }
 async function addKegiatanRow(){
   kegiatanData.rows.push(newKegiatanRow());
@@ -932,7 +935,7 @@ function serahTerimaScreenHtml(){
     </div>
     <div class="field-row-2" style="margin-bottom:14px;">
       <div class="field"><label>TMT (Mulai)</label><input type="date" value="${d.tmtStart}" min="${todayStr()}" onchange="setSerahTerimaMeta('tmtStart', this.value)" /></div>
-      <div class="field"><label>s.d. (Selesai)</label><input type="date" value="${d.tmtEnd}" min="${d.tmtStart || todayStr()}" onchange="setSerahTerimaMeta('tmtEnd', this.value)" /></div>
+      <div class="field"><label>s.d. (Selesai)</label><input type="date" value="${d.tmtEnd}" min="${addOneDayStr(d.tmtStart || todayStr())}" onchange="setSerahTerimaMeta('tmtEnd', this.value)" /></div>
     </div>
     <div class="field" style="max-width:260px;margin-bottom:22px;"><label>Keadaan</label><input value="${escapeHtml(d.keadaan)}" placeholder="Aman" onchange="setSerahTerimaMeta('keadaan', this.value)" /></div>
 
@@ -970,8 +973,11 @@ async function setSerahTerimaMeta(key, val){
   if(key === 'tmtStart' && val){
     serahTerimaData.tmtEnd = addOneDayStr(val);
   }
+  if(key === 'tmtEnd' && val && serahTerimaData.tmtStart && val <= serahTerimaData.tmtStart){
+    serahTerimaData.tmtEnd = addOneDayStr(serahTerimaData.tmtStart);
+  }
   await saveSerahTerimaData(state.operatorDate, serahTerimaData);
-  if(key === 'tmtStart') renderOperator(true);
+  if(key === 'tmtStart' || key === 'tmtEnd') renderOperator(true);
 }
 async function addBarangRow(){
   serahTerimaData.barang.push(newBarangRow());
