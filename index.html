@@ -1037,11 +1037,19 @@ function handlePrintClick(){
 
 /* ---- Print: Laporan Kekuatan Apel (dengan modal Pa Jaga + TTD) ---- */
 let modalSig = {};
-function openPrintDialog(){
-  const p = state.paJaga || {nama:"",pangkat:"",nrp:"",ttd:""};
+async function openPrintDialog(){
+  // "Pa Jaga" di laporan apel otomatis diisi dari "Pa Jaga Lama" (data yang
+  // sama dengan Laporan Kegiatan & Serah Terima untuk tanggal ini), karena
+  // dialah petugas jaga yang sedang bertugas. Kalau belum pernah diisi sama
+  // sekali, baru jatuh ke data terakhir yang pernah dipakai sebelumnya.
+  if(!kegiatanData) kegiatanData = await getKegiatan(state.operatorDate);
+  const fromPaJagaLama = kegiatanData.paJagaLama;
+  const hasPaJagaLama = fromPaJagaLama && (fromPaJagaLama.nama || fromPaJagaLama.pangkat || fromPaJagaLama.nrp);
+  const p = hasPaJagaLama ? fromPaJagaLama : (state.paJaga || {nama:"",pangkat:"",nrp:"",ttd:""});
   modalSig = { ttd: p.ttd || "" };
   openModal(`
     <h3>Data Penandatangan Laporan</h3>
+    ${hasPaJagaLama ? '<p style="font-size:12.5px;color:var(--ink-soft);margin:-6px 0 14px;">Terisi otomatis dari Pa Jaga Lama. Bisa diubah kalau perlu.</p>' : ''}
     <div class="field"><label>Nama Pa Jaga</label><input id="pd-nama" value="${escapeHtml(p.nama)}" /></div>
     <div class="field"><label>Pangkat</label><input id="pd-pangkat" value="${escapeHtml(p.pangkat||'')}" placeholder="Contoh: Kapten Cba" /></div>
     <div class="field"><label>NRP</label><input id="pd-nrp" value="${escapeHtml(p.nrp)}" /></div>
