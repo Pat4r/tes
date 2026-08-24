@@ -99,6 +99,9 @@ function addOneDayStr(dateStr){
   d.setDate(d.getDate()+1);
   return d.toISOString().slice(0,10);
 }
+function pad2(n){ return String(n).padStart(2,'0'); }
+function daysInMonth(year, month){ return new Date(year, month, 0).getDate(); }
+const BULAN_NAMA = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
 function fmtDate(d){
   const dt = new Date(d+"T00:00:00");
   return dt.toLocaleDateString('id-ID',{weekday:'long', year:'numeric', month:'long', day:'numeric'});
@@ -265,7 +268,11 @@ let state = {
   bagianApel: "siang",
   operatorDate: todayStr(),
   operatorApel: "siang",
-  operatorView: "rekap", // 'rekap' | 'kegiatan' | 'serahterima'
+  operatorView: "rekap", // 'rekap' | 'kegiatan' | 'serahterima' | 'rekapbulanan'
+  rekapBulan: new Date().getMonth()+1,
+  rekapTahun: new Date().getFullYear(),
+  rekapBagianId: null,
+  rekapApel: "siang",
   loginErr:"",
   pollTimer:null,
   manageActiveId:null,
@@ -605,6 +612,112 @@ function computeRow(b, att){
   return { jml, krg, hdr:hadir, counts };
 }
 
+/* ================= REKAP BULANAN =================
+   Mengambil data absensi harian sepanjang 1 bulan untuk 1 bagian + 1 jenis
+   apel, lalu disusun jadi matriks personel x tanggal. Karena ini butuh
+   banyak pembacaan Firestore (1 bacaan per hari), semua permintaan
+   dijalankan paralel lewat Promise.all supaya tetap cepat. */
+let rekapBulananMatrix = null;
+let rekapBulananLoading = false;
+async function loadRekapBulanan(){
+  if(!state.rekapBagianId){ rekapBulananMatrix = null; renderOperator(true); return; }
+  rekapBulananLoading = true; renderOperator(true);
+  const b = bagianById(state.rekapBagianId);
+  const year = state.rekapTahun, month = state.rekapBulan;
+  const nDays = daysInMonth(year, month);
+  const dateStrs = [];
+  for(let d=1; d<=nDays; d++){ dateStrs.push(`${year}-${pad2(month)}-${pad2(d)}`); }
+  const atts = await Promise.all(dateStrs.map(ds => getAttendance(ds, state.rekapApel, b.id)));
+
+  const perPerson = b.personnel.map(p=>{
+    const cells = atts.map(att=>{
+      if(!att.submitted) return null; // belum diisi hari itu
+      const r = att.records[p.id];
+      return r ? r.status : "Hadir";
+    });
+    const summary = { Hadir:0 };
+    KURANG_CODES.forEach(c=>summary[c]=0);
+    cells.forEach(s=>{ if(s){ summary[s] = (summary[s]||0)+1; } });
+    return { p, cells, summary };
+  });
+
+  rekapBulananMatrix = { bagian:b, year, month, nDays, apel: state.rekapApel, perPerson };
+  rekapBulananLoading = false;
+  renderOperator(true);
+}
+function rekapBulananScreenHtml(){
+  const controls = `
+    <div class="rb-controls">
+      <div class="field" style="margin-bottom:0;">
+        <label>Bulan</label>
+        <select onchange="setRekapBulan(this.value)">
+          ${BULAN_NAMA.map((nm,i)=>`<option value="${i+1}" ${state.rekapBulan===i+1?'selected':''}>${nm}</option>`).join("")}
+        </select>
+      </div>
+      <div class="field" style="margin-bottom:0;">
+        <label>Tahun</label>
+        <input type="number" value="${state.rekapTahun}" style="width:90px;" onchange="setRekapTahun(this.value)" />
+      </div>
+      <div class="field" style="margin-bottom:0;">
+        <label>Apel</label>
+        <select onchange="setRekapApel(this.value)">
+          ${APEL_TYPES.map(a=>`<option value="${a.id}" ${state.rekapApel===a.id?'selected':''}>${a.label}</option>`).join("")}
+        </select>
+      </div>
+      <div class="field" style="margin-bottom:0;flex:1;min-width:200px;">
+        <label>Bagian</label>
+        <select onchange="setRekapBagian(this.value)">
+          <option value="">— Pilih Bagian —</option>
+          ${state.bagianList.map(b=>`<option value="${b.id}" ${state.rekapBagianId===b.id?'selected':''}>${escapeHtml(b.nama)}</option>`).join("")}
+        </select>
+      </div>
+    </div>
+  `;
+  if(rekapBulananLoading){
+    return controls + `<div class="side-empty">Memuat data sebulan, mohon tunggu...</div>`;
+  }
+  if(!rekapBulananMatrix || !state.rekapBagianId){
+    return controls + `<div class="side-empty">Pilih bagian untuk menampilkan rekap kehadiran bulanan.</div>`;
+  }
+  const m = rekapBulananMatrix;
+  const dayNums = Array.from({length:m.nDays}, (_,i)=>i+1);
+  return controls + `
+    <div class="rb-table-wrap">
+      <table class="rekap rb-table">
+        <thead>
+          <tr>
+            <th class="col-bagian" style="min-width:160px;">Nama</th>
+            ${dayNums.map(d=>`<th style="min-width:22px;">${d}</th>`).join("")}
+            <th style="min-width:34px;">H</th>
+            <th style="min-width:34px;">TH</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${m.perPerson.map(row=>`
+            <tr>
+              <td class="col-bagian">${escapeHtml(row.p.nama)}${row.p.pangkat?`<br><span style="font-weight:400;font-size:10.5px;color:var(--ink-soft);">${escapeHtml(row.p.pangkat)}</span>`:''}</td>
+              ${row.cells.map(s=>{
+                if(s===null) return `<td style="color:#c7ced9;">·</td>`;
+                if(s==='Hadir') return `<td style="color:#1f9d55;font-weight:600;">H</td>`;
+                return `<td style="color:${CODE_COLOR[s]||'#333'};font-weight:700;">${s}</td>`;
+              }).join("")}
+              <td style="font-weight:700;color:#1f9d55;">${row.summary.Hadir}</td>
+              <td style="font-weight:700;color:#a5403a;">${row.cells.filter(s=>s && s!=='Hadir').length}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size:11.5px;color:var(--ink-soft);margin-top:10px;">
+      Keterangan: <b>H</b> = Hadir, <b>·</b> = data belum diisi hari itu, kode lain sesuai singkatan status kehadiran. Kolom terakhir: <b>H</b> = total hadir, <b>TH</b> = total tidak hadir (semua status selain Hadir) sepanjang bulan ini.
+    </p>
+  `;
+}
+function setRekapBulan(v){ state.rekapBulan = parseInt(v,10); loadRekapBulanan(); }
+function setRekapTahun(v){ state.rekapTahun = parseInt(v,10) || new Date().getFullYear(); loadRekapBulanan(); }
+function setRekapApel(v){ state.rekapApel = v; loadRekapBulanan(); }
+function setRekapBagian(v){ state.rekapBagianId = v || null; loadRekapBulanan(); }
+
 function operatorTabsRow(){
   return `
   <div class="apel-tabs">
@@ -612,6 +725,7 @@ function operatorTabsRow(){
     <div class="tab-sep"></div>
     <div class="apel-tab alt ${state.operatorView==='kegiatan'?'active':''}" onclick="switchOperatorView('kegiatan')">📝 Laporan Kegiatan</div>
     <div class="apel-tab alt ${state.operatorView==='serahterima'?'active':''}" onclick="switchOperatorView('serahterima')">🤝 Serah Terima</div>
+    <div class="apel-tab alt ${state.operatorView==='rekapbulanan'?'active':''}" onclick="switchOperatorView('rekapbulanan')">📅 Rekap Bulanan</div>
   </div>`;
 }
 
@@ -619,6 +733,12 @@ async function switchOperatorView(view){
   state.operatorView = view;
   if(view==='kegiatan' && !kegiatanData){ kegiatanData = await getKegiatan(state.operatorDate); }
   if(view==='serahterima' && !serahTerimaData){ serahTerimaData = await getSerahTerimaData(state.operatorDate); }
+  if(view==='rekapbulanan'){
+    if(!state.rekapBagianId && state.bagianList.length) state.rekapBagianId = state.bagianList[0].id;
+    renderOperator(true);
+    if(state.rekapBagianId) await loadRekapBulanan();
+    return;
+  }
   renderOperator(true);
 }
 
@@ -718,6 +838,10 @@ async function renderOperator(skipReload){
     headTitle = "Laporan Kegiatan";
     headSub = fmtDate(state.operatorDate);
     mainContentHtml = kegiatanScreenHtml();
+  } else if(state.operatorView === 'rekapbulanan'){
+    headTitle = "Rekap Bulanan Kehadiran";
+    headSub = `${BULAN_NAMA[state.rekapBulan-1]} ${state.rekapTahun}`;
+    mainContentHtml = rekapBulananScreenHtml();
   } else {
     headTitle = "Serah Terima";
     headSub = fmtDate(state.operatorDate);
@@ -734,7 +858,7 @@ async function renderOperator(skipReload){
           <div class="sub">${headSub}</div>
         </div>
         <div class="head-actions">
-          <div class="datepick"><span>📅</span><input type="date" id="op-date" value="${state.operatorDate}" onchange="changeOperatorDate(this.value)" /></div>
+          ${state.operatorView !== 'rekapbulanan' ? `<div class="datepick"><span>📅</span><input type="date" id="op-date" value="${state.operatorDate}" onchange="changeOperatorDate(this.value)" /></div>` : ''}
           <button class="btn gold" onclick="handlePrintClick()">🖨 Cetak Laporan</button>
         </div>
       </div>
@@ -1000,10 +1124,11 @@ async function setBarangRow(rowId, key, val){
    "Microsoft Print to PDF" / "Save as PDF" sebagai printer tujuan di
    kotak dialog cetak — jadi satu jalur yang sama untuk cetak maupun PDF. */
 let lastPrintTitle = "Laporan";
-function showPrintPreview(innerHtml, title){
+function showPrintPreview(innerHtml, title, landscape){
   lastPrintTitle = title || "Laporan";
   const printArea = document.getElementById("print-area");
   printArea.innerHTML = innerHtml;
+  printArea.classList.toggle("p-landscape", !!landscape);
 
   let overlay = document.getElementById("print-preview-overlay");
   if(!overlay){
@@ -1020,7 +1145,7 @@ function showPrintPreview(innerHtml, title){
         <button class="btn gold small" onclick="printFromPreview()">🖨 Cetak</button>
       </div>
     </div>
-    <div class="print-preview-page" id="print-preview-page">${innerHtml}</div>
+    <div class="print-preview-page ${landscape ? 'landscape' : ''}" id="print-preview-page">${innerHtml}</div>
   `;
   overlay.style.display = "flex";
 }
@@ -1039,6 +1164,7 @@ function handlePrintClick(){
   if(state.operatorView === 'rekap') openPrintDialog();
   else if(state.operatorView === 'kegiatan') printKegiatan();
   else if(state.operatorView === 'serahterima') printSerahTerima();
+  else if(state.operatorView === 'rekapbulanan') printRekapBulanan();
 }
 
 /* ---- Print: Laporan Kekuatan Apel (dengan modal Pa Jaga + TTD) ---- */
@@ -1121,6 +1247,62 @@ function buildAbsentListHtml(){
       <div class="p-absent-grid">${cats}</div>
     </div>`;
 }
+function printRekapBulanan(){
+  if(!rekapBulananMatrix){ return; }
+  const m = rekapBulananMatrix;
+  const dayNums = Array.from({length:m.nDays}, (_,i)=>i+1);
+  const html = `
+    <div class="p-band">
+      <img class="p-logo" src="${LOGO_SRC}" alt="Logo" />
+      <div class="p-band-text">
+        <p class="org1">${escapeHtml(state.instansi.line1)}</p>
+        <p class="org2">${escapeHtml(state.instansi.line2)}</p>
+      </div>
+    </div>
+    <div class="p-titlewrap">
+      <p class="title">Rekap Bulanan Kehadiran ${apelLabel(m.apel)}</p>
+      <div class="rule"></div>
+      <span class="tgl">${escapeHtml(m.bagian.nama)} — ${BULAN_NAMA[m.month-1]} ${m.year}</span>
+    </div>
+    <table class="p-table p-table-rekapbulanan">
+      <thead>
+        <tr>
+          <th style="min-width:110px;">Nama</th>
+          ${dayNums.map(d=>`<th>${d}</th>`).join("")}
+          <th>H</th><th>TH</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${m.perPerson.map(row=>`
+          <tr>
+            <td class="p-bagian">${escapeHtml(row.p.nama)}</td>
+            ${row.cells.map(s=>{
+              if(s===null) return `<td>·</td>`;
+              if(s==='Hadir') return `<td>H</td>`;
+              return `<td>${s}</td>`;
+            }).join("")}
+            <td><b>${row.summary.Hadir}</b></td>
+            <td><b>${row.cells.filter(s=>s && s!=='Hadir').length}</b></td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+    <p class="p-body-text" style="margin-top:10px;font-size:9px;">Keterangan: H = Hadir, · = data belum diisi hari itu, kode lain sesuai singkatan status kehadiran (lihat legenda pada Laporan Kekuatan Apel harian).</p>
+    <div class="p-bottom" style="justify-content:flex-end;">
+      <div class="p-sign">
+        <div>${escapeHtml(state.instansi.kota)}, ${fmtDateShort(todayStr())}</div>
+        <div>Pa Jaga</div>
+        <div class="p-ttd-box">${state.paJaga.ttd ? `<img class="p-ttd-img" src="${state.paJaga.ttd}" alt="TTD" />` : '<div class="space"></div>'}</div>
+        <div class="signame">( ${escapeHtml(state.paJaga.nama || "______________________")} )</div>
+        <div>Pangkat: ${escapeHtml(state.paJaga.pangkat || '-')}</div>
+        <div>NRP. ${escapeHtml(state.paJaga.nrp || "__________________")}</div>
+      </div>
+    </div>
+    <div class="p-footbar">Profesional &nbsp;•&nbsp; Responsif &nbsp;•&nbsp; Adaptif</div>
+  `;
+  showPrintPreview(html, `Rekap Bulanan - ${escapeHtml(m.bagian.nama)} - ${BULAN_NAMA[m.month-1]} ${m.year}`, true);
+}
+
 function printReport(){
   const totals = { jml:0, krg:0, hdr:0, counts:{} };
   KURANG_CODES.forEach(c=>totals.counts[c]=0);
@@ -1169,15 +1351,8 @@ function printReport(){
       </tfoot>
     </table>
     ${buildAbsentListHtml()}
-    <div class="p-bottom" style="justify-content:flex-end;">
-      <div class="p-sign">
-        <div>${escapeHtml(state.instansi.kota)}, ${fmtDateShort(state.operatorDate)}</div>
-        <div>Pa Jaga</div>
-        <div class="p-ttd-box">${state.paJaga.ttd ? `<img class="p-ttd-img" src="${state.paJaga.ttd}" alt="TTD" />` : '<div class="space"></div>'}</div>
-        <div class="signame">( ${escapeHtml(state.paJaga.nama || "______________________")} )</div>
-        <div>Pangkat: ${escapeHtml(state.paJaga.pangkat || '-')}</div>
-        <div>NRP. ${escapeHtml(state.paJaga.nrp || "__________________")}</div>
-      </div>
+    <div class="p-sig-row" style="justify-content:flex-end;">
+      ${printSignCol(`${escapeHtml(state.instansi.kota)}, ${fmtDateShort(state.operatorDate)}`, 'Pa Jaga', state.paJaga, true)}
     </div>
     <div class="p-footbar">Profesional &nbsp;•&nbsp; Responsif &nbsp;•&nbsp; Adaptif</div>
   `;
@@ -1196,15 +1371,18 @@ function printBandHeaderHtml(){
       </div>
     </div>`;
 }
-function printSignCol(dateLine, label, s){
+function printSignCol(dateLine, label, s, hidePangkat){
   s = s || emptySigner();
+  const pn = hidePangkat
+    ? `NRP ${s.nrp ? escapeHtml(s.nrp) : '...................'}`
+    : `${s.pangkat ? escapeHtml(s.pangkat) : '...........'} &nbsp; NRP ${s.nrp ? escapeHtml(s.nrp) : '...................'}`;
   return `
     <div class="p-sig-col">
       <div class="p-sig-date">${dateLine || '&nbsp;'}</div>
       <div class="p-sig-label">${escapeHtml(label)}</div>
       <div class="p-ttd-box">${s.ttd ? `<img class="p-ttd-img" src="${s.ttd}" alt="TTD" />` : ''}</div>
       <div class="p-sig-nameline">${s.nama ? escapeHtml(s.nama) : '&nbsp;'}</div>
-      <div class="p-sig-pn">${s.pangkat ? escapeHtml(s.pangkat) : '...........'} &nbsp; NRP ${s.nrp ? escapeHtml(s.nrp) : '...................'}</div>
+      <div class="p-sig-pn">${pn}</div>
     </div>`;
 }
 // Blok "Mengetahui" dengan Nama/Pangkat/NRP diisi manual per laporan (dipakai di Laporan Kegiatan & Serah Terima)
