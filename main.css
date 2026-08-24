@@ -334,7 +334,7 @@
     .p-sig-col{width:46%;text-align:center;font-size:10.5px;}
     .p-sig-date{min-height:13px;margin-bottom:2px;}
     .p-sig-label{margin-bottom:2px;font-weight:600;color:#081b3f;}
-    .p-sig-nameline{border-bottom:1px solid #000;padding-bottom:2px;margin:0 8px 3px;min-height:13px;font-weight:700;}
+    .p-sig-nameline{display:inline-block;border-bottom:1px solid #000;padding:0 4px 2px;margin:0 auto 3px;min-height:13px;min-width:60px;font-weight:700;}
     .p-sig-pn{font-size:10px;}
 
     .p-know-block{text-align:center;margin-top:18px;font-size:10.5px;}
@@ -432,7 +432,7 @@
   .print-preview-page .p-sig-col{width:46%;text-align:center;font-size:10.5px;}
   .print-preview-page .p-sig-date{min-height:13px;margin-bottom:2px;}
   .print-preview-page .p-sig-label{margin-bottom:2px;font-weight:600;color:#081b3f;}
-  .print-preview-page .p-sig-nameline{border-bottom:1px solid #000;padding-bottom:2px;margin:0 8px 3px;min-height:13px;font-weight:700;}
+  .print-preview-page .p-sig-nameline{display:inline-block;border-bottom:1px solid #000;padding:0 4px 2px;margin:0 auto 3px;min-height:13px;min-width:60px;font-weight:700;}
   .print-preview-page .p-sig-pn{font-size:10px;}
   .print-preview-page .p-know-block{text-align:center;margin-top:18px;font-size:10.5px;}
   .print-preview-page .p-know-block div{color:#0d1117;}
