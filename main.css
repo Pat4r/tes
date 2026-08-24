@@ -1,4 +1,4 @@
-:root{
+  :root{
     --navy:#081b3f;
     --navy-2:#0d2a63;
     --navy-soft:#123a82;
@@ -246,6 +246,8 @@
   #print-area{display:none;}
   @media print{
     @page{ size: A4; margin:10mm; }
+    #print-area.p-landscape{ page: rb-landscape; }
+    @page rb-landscape{ size: A4 landscape; margin:8mm; }
     body *{visibility:hidden;}
     #print-area, #print-area *{visibility:visible;}
     #print-area{display:block !important;position:absolute;top:0;left:0;width:100%;padding:0;
@@ -436,3 +438,5 @@
   .print-preview-page .p-know-block div{color:#0d1117;}
   .print-preview-page .p-know-block .ttdspace{min-height:28px;display:flex;align-items:center;justify-content:center;margin:2px 0;}
   .print-preview-page .p-know-block .nameline{font-weight:700;text-decoration:underline;margin-bottom:2px;color:#081b3f;}
+  .print-preview-page.landscape{max-width:1150px;}
+  .print-preview-overlay{overflow-x:auto;}
